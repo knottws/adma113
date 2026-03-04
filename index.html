@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>welifGiea Social Membership Database</title>
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <!-- Font -->
+    <link href="https://fontsource.org/inter/400.css" rel="stylesheet">
+    <link href="https://fontsource.org/inter/600.css" rel="stylesheet">
+    <link href="https://fontsource.org/inter/700.css" rel="stylesheet">
+
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; }
+        .glass-panel { background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(10px); }
+        .fade-in { animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo } = React;
+        const { Users, DollarSign, FileText, LogOut, Plus, Trash2, Upload, AlertCircle, CheckCircle, Menu, X, Home, Shield, CreditCard, Info } = lucide;
+
+        // --- Mock Database Helpers (LocalStorage) ---
+        const DB_KEYS = {
+            USERS: 'welifGiea_users',
+            PAYMENTS: 'welifGiea_payments',
+            SETTINGS: 'welifGiea_settings',
+            CURRENT_USER: 'welifGiea_current_user'
+        };
+
+        const initDB = () => {
+            if (!localStorage.getItem(DB_KEYS.USERS)) {
+                // Create default Admin
+                const admin = {
+                    id: 1,
+                    username: 'admin',
+                    password: 'admin123',
+                    role: 'admin',
+                    fullName: 'System Administrator',
+                    family: []
+                };
+                localStorage.setItem(DB_KEYS.USERS, JSON.stringify([admin]));
+            }
+            if (!localStorage.getItem(DB_KEYS.SETTINGS)) {
+                localStorage.setItem(DB_KEYS.SETTINGS, JSON.stringify({ monthlyContribution: 50 }));
+            }
+        };
+
+        // --- Components ---
+
+        const Button = ({ children, onClick, variant = 'primary', className = '', type = 'button', disabled = false }) => {
+            const baseStyle = "px-4 py-2 rounded-lg font-medium transition-all duration-200 flex items-center justify-center gap-2";
+            const variants = {
+                primary: "bg-blue-600 text-white hover:bg-blue-700 shadow-md hover:shadow-lg disabled:bg-blue-300",
+                secondary: "bg-white text-gray-700 border border-gray-300 hover:bg-gray-50 disabled:bg-gray-100",
+                danger: "bg-red-50 text-red-600 hover:bg-red-100 border border-red-200",
+                ghost: "text-gray-500 hover:bg-gray-100"
+            };
+            return (
+                <button type={type} onClick={onClick} className={`${baseStyle} ${variants[variant]} ${className}`} disabled={disabled}>
+                    {children}
+                </button>
+            );
+        };
+
+        const Input = ({ label, type = "text", value, onChange, placeholder, required = false, className = "" }) => (
+            <div className={`flex flex-col gap-1 ${className}`}>
+                {label && <label className="text-sm font-semibold text-gray-700">{label}</label>}
+                <input 
+                    type={type} 
+                    value={value} 
+                    onChange={onChange} 
+                    placeholder={placeholder}
+                    required={required}
+                    className="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
+                />
+            </div>
+        );
+
+        const Card = ({ title, children, className = "" }) => (
+            <div className={`bg-white rounded-xl shadow-sm border border-gray-100 p-6 ${className}`}>
+                {title && <h3 className="text-lg font-bold text-gray-800 mb-4">{title}</h3>}
+                {children}
+            </div>
+        );
+
+        const Badge = ({ status }) => {
+            const styles = {
+                paid: "bg-green-100 text-green-700 border-green-200",
+                late: "bg-red-100 text-red-700 border-red-200",
+                pending: "bg-yellow-100 text-yellow-700 border-yellow-200",
+                admin: "bg-purple-100 text-purple-700 border-purple-200",
+                finance: "bg-blue-100 text-blue-700 border-blue-200",
+                member: "bg-gray-100 text-gray-700 border-gray-200"
+            };
+            return (
+                <span className={`px-2 py-1 rounded-full text-xs font-bold border ${styles[status] || styles.member} uppercase`}>
+                    {status}
+                </span>
+            );
+        };
+
+        // --- Main Application ---
+
+        const App = () => {
+            const [view, setView] = useState('login'); // login, dashboard, register, finance, profile, hosting
+            const [users, setUsers] = useState([]);
+            const [payments, setPayments] = useState([]);
+            const [settings, setSettings] = useState({ monthlyContribution: 50 });
+            const [currentUser, setCurrentUser] = useState(null);
+            const [sidebarOpen, setSidebarOpen] = useState(false);
+
+            // Load Data
+            useEffect(() => {
+                initDB();
+                setUsers(JSON.parse(localStorage.getItem(DB_KEYS.USERS) || '[]'));
+                setPayments(JSON.parse(localStorage.getItem(DB_KEYS.PAYMENTS) || '[]'));
+                setSettings(JSON.parse(localStorage.getItem(DB_KEYS.SETTINGS) || '{}'));
+                
+                const storedUser = localStorage.getItem(DB_KEYS.CURRENT_USER);
+                if (storedUser) {
+                    setCurrentUser(JSON.parse(storedUser));
+                    setView('dashboard');
+                }
+            }, []);
+
+            // Save Data Helpers
+            const saveUsers = (newUsers) => {
+                setUsers(newUsers);
+                localStorage.setItem(DB_KEYS.USERS, JSON.stringify(newUsers));
+            };
+
+            const savePayments = (newPayments) => {
+                setPayments(newPayments);
+                localStorage.setItem(DB_KEYS.PAYMENTS, JSON.stringify(newPayments));
+            };
+
+            const saveSettings = (newSettings) => {
+                setSettings(newSettings);
+                localStorage.setItem(DB_KEYS.SETTINGS, JSON.stringify(newSettings));
+            };
+
+            const handleLogin = (username, password) => {
+                const user = users.find(u => u.username === username && u.password === password);
+                if (user) {
+                    setCurrentUser(user);
+                    localStorage.setItem(DB_KEYS.CURRENT_USER, JSON.stringify(user));
+                    setView('dashboard');
+                } else {
+                    alert("Invalid credentials");
+                }
+            };
+
+            const handleLogout = () => {
+                setCurrentUser(null);
+                localStorage.removeItem(DB_KEYS.CURRENT_USER);
+                setView('login');
+            };
+
+            // --- Views ---
+
+            const LoginView = () => {
+                const [username, setUsername] = useState('');
+                const [password, setPassword] = useState('');
+                const [isRegistering, setIsRegistering] = useState(false);
+
+                // Registration State
+                const [regData, setRegData] = useState({
+                    username: '', password: '', fullName: '', role: 'member',
+                    spouse: '', father: '', mother: '', siblings: '', children: ''
+                });
+
+                const submitLogin = (e) => {
+                    e.preventDefault();
+                    handleLogin(username, password);
+                };
+
+                const submitRegister = (e) => {
+                    e.preventDefault();
+                    if(users.find(u => u.username === regData.username)) {
+                        alert("Username already exists");
+                        return;
+                    }
+                    const newUser = {
+                        id: Date.now(),
+                        username: regData.username,
+                        password: regData.password,
+                        role: regData.role,
+                        fullName: regData.fullName,
+                        family: {
+                            spouse: regData.spouse,
+                            father: regData.father,
+                            mother: regData.mother,
+                            siblings: regData.siblings,
+                            children: regData.children
+                        }
+                    };
+                    saveUsers([...users, newUser]);
+                    alert("Registration successful! Please login.");
+                    setIsRegistering(false);
+                };
+
+                return (
+                    <div className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden">
+                        {/* Background Image */}
+                        <div className="absolute inset-0 z-0">
+                            <img src="https://image.qwenlm.ai/public_source/96f041bb-0bc0-424f-94b4-e38db9e14d88/16f4f3ff1-71b6-4ed0-bbab-e40eae77ece7.png" alt="Background" className="w-full h-full object-cover" />
+                            <div className="absolute inset-0 bg-blue-900/60 backdrop-blur-sm"></div>
+                        </div>
+
+                        <div className="bg-white/95 backdrop-blur-md p-8 rounded-2xl shadow-2xl w-full max-w-md z-10 fade-in">
+                            <div className="text-center mb-8">
+                                <h1 className="text-3xl font-bold text-blue-900">welifGiea</h1>
+                                <p className="text-gray-600">Social Membership Database</p>
+                            </div>
+
+                            {!isRegistering ? (
+                                <form onSubmit={submitLogin} className="space-y-4">
+                                    <Input label="Username" value={username} onChange={e => setUsername(e.target.value)} required />
+                                    <Input label="Password" type="password" value={password} onChange={e => setPassword(e.target.value)} required />
+                                    <Button type="submit" className="w-full">Sign In</Button>
+                                    <div className="text-center mt-4">
+                                        <button type="button" onClick={() => setIsRegistering(true)} className="text-sm text-blue-600 hover:underline">Create New Account</button>
+                                    </div>
+                                </form>
+                            ) : (
+                                <form onSubmit={submitRegister} className="space-y-3 max-h-[70vh] overflow-y-auto pr-2">
+                                    <h3 className="font-bold text-lg mb-2">New Member Registration</h3>
+                                    <Input label="Username" value={regData.username} onChange={e => setRegData({...regData, username: e.target.value})} required />
+                                    <Input label="Password" type="password" value={regData.password} onChange={e => setRegData({...regData, password: e.target.value})} required />
+                                    <Input label="Full Name" value={regData.fullName} onChange={e => setRegData({...regData, fullName: e.target.value})} required />
+                                    
+                                    <div className="border-t pt-2 mt-2">
+                                        <p className="text-xs font-bold text-gray-500 uppercase mb-2">Family Details</p>
+                                        <Input label="Spouse Name" value={regData.spouse} onChange={e => setRegData({...regData, spouse: e.target.value})} />
+                                        <Input label="Father's Name" value={regData.father} onChange={e => setRegData({...regData, father: e.target.value})} />
+                                        <Input label="Mother's Name" value={regData.mother} onChange={e => setRegData({...regData, mother: e.target.value})} />
+                                        <Input label="Siblings (Names)" value={regData.siblings} onChange={e => setRegData({...regData, siblings: e.target.value})} />
+                                        <Input label="Children (Names)" value={regData.children} onChange={e => setRegData({...regData, children: e.target.value})} />
+                                    </div>
+
+                                    <div className="flex gap-2 pt-2">
+                                        <Button type="submit" className="flex-1">Register</Button>
+                                        <Button variant="secondary" onClick={() => setIsRegistering(false)}>Cancel</Button>
+                                    </div>
+                                </form>
+                            )}
+                        </div>
+                    </div>
+                );
+            };
+
+            const DashboardView = () => {
+                const totalCollected = payments.reduce((sum, p) => sum + parseFloat(p.amount), 0);
+                const pendingCount = payments.filter(p => p.status === 'pending').length;
+                const lateCount = payments.filter(p => p.status === 'late').length;
+
+                return (
+                    <div className="space-y-6 fade-in">
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                            <Card className="border-l-4 border-l-blue-500">
+                                <div className="flex items-center justify-between">
+                                    <div>
+                                        <p className="text-gray-500 text-sm">Total Collected</p>
+                                        <h2 className="text-3xl font-bold text-gray-800">${totalCollected.toFixed(2)}</h2>
+                                    </div>
+                                    <div className="p-3 bg-blue-100 rounded-full text-blue-600"><DollarSign size={24} /></div>
+                                </div>
+                            </Card>
+                            <Card className="border-l-4 border-l-yellow-500">
+                                <div className="flex items-center justify-between">
+                                    <div>
+                                        <p className="text-gray-500 text-sm">Pending Payments</p>
+                                        <h2 className="text-3xl font-bold text-gray-800">{pendingCount}</h2>
+                                    </div>
+                                    <div className="p-3 bg-yellow-100 rounded-full text-yellow-600"><AlertCircle size={24} /></div>
+                                </div>
+                            </Card>
+                            <Card className="border-l-4 border-l-red-500">
+                                <div className="flex items-center justify-between">
+                                    <div>
+                                        <p className="text-gray-500 text-sm">Late Payments</p>
+                                        <h2 className="text-3xl font-bold text-gray-800">{lateCount}</h2>
+                                    </div>
+                                    <div className="p-3 bg-red-100 rounded-full text-red-600"><AlertCircle size={24} /></div>
+                                </div>
+                            </Card>
+                        </div>
+
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                            <Card title="Recent Financial Activity">
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-left text-sm">
+                                        <thead className="bg-gray-50 text-gray-600 font-medium border-b">
+                                            <tr>
+                                                <th className="p-3">Member</th>
+                                                <th className="p-3">Amount</th>
+                                                <th className="p-3">Date</th>
+                                                <th className="p-3">Status</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {payments.slice(-5).reverse().map(p => {
+                                                const member = users.find(u => u.id === p.userId);
+                                                return (
+                                                    <tr key={p.id} className="border-b last:border-0 hover:bg-gray-50">
+                                                        <td className="p-3 font-medium">{member?.fullName || 'Unknown'}</td>
+                                                        <td className="p-3">${p.amount}</td>
+                                                        <td className="p-3 text-gray-500">{p.date}</td>
+                                                        <td className="p-3"><Badge status={p.status} /></td>
+                                                    </tr>
+                                                );
+                                            })}
+                                            {payments.length === 0 && <tr><td colSpan="4" className="p-4 text-center text-gray-400">No activity yet</td></tr>}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </Card>
+
+                            <Card title="System Settings (Admin/Finance)">
+                                <div className="space-y-4">
+                                    <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
+                                        <div>
+                                            <p className="font-bold text-gray-700">Monthly Contribution</p>
+                                            <p className="text-xs text-gray-500">Set by Finance Collector</p>
+                                        </div>
+                                        <div className="text-xl font-bold text-blue-600">${settings.monthlyContribution}</div>
+                                    </div>
+                                    <p className="text-sm text-gray-600">
+                                        Welcome to the <strong>welifGiea</strong> database. Use the sidebar to navigate between Member Registration, Financial Reports, and Personal Profile.
+                                    </p>
+                                </div>
+                            </Card>
+                        </div>
+                    </div>
+                );
+            };
+
+            const MemberRegisterView = () => {
+                const [formData, setFormData] = useState({
+                    username: '', password: '', fullName: '', role: 'member',
+                    spouse: '', father: '', mother: '', siblings: '', children: ''
+                });
+
+                const handleSubmit = (e) => {
+                    e.preventDefault();
+                    if(users.find(u => u.username === formData.username)) {
+                        alert("Username taken");
+                        return;
+                    }
+                    const newUser = {
+                        id: Date.now(),
+                        ...formData,
+                        family: {
+                            spouse: formData.spouse, father: formData.father, mother: formData.mother,
+                            siblings: formData.siblings, children: formData.children
+                        }
+                    };
+                    saveUsers([...users, newUser]);
+                    alert("Member Registered Successfully");
+                    setFormData({ username: '', password: '', fullName: '', role: 'member', spouse: '', father: '', mother: '', siblings: '', children: '' });
+                };
+
+                return (
+                    <div className="max-w-4xl mx-auto fade-in">
+                        <Card title="Register New Member & Family">
+                            <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                <div className="md:col-span-2 border-b pb-2 mb-2">
+                                    <h4 className="font-bold text-blue-600">Account Details</h4>
+                                </div>
+                                <Input label="Username" value={formData.username} onChange={e => setFormData({...formData, username: e.target.value})} required />
+                                <Input label="Password" type="password" value={formData.password} onChange={e => setFormData({...formData, password: e.target.value})} required />
+                                <Input label="Full Name" value={formData.fullName} onChange={e => setFormData({...formData, fullName: e.target.value})} required />
+                                <div className="flex flex-col gap-1">
+                                    <label className="text-sm font-semibold text-gray-700">Role</label>
+                                    <select value={formData.role} onChange={e => setFormData({...formData, role: e.target.value})} className="px-3 py-2 border border-gray-300 rounded-lg">
+                                        <option value="member">Member</option>
+                                        <option value="finance">Finance Collector</option>
+                                        <option value="registrar">Member Registrar</option>
+                                    </select>
+                                </div>
+
+                                <div className="md:col-span-2 border-b pb-2 mb-2 mt-4">
+                                    <h4 className="font-bold text-blue-600">Family Information</h4>
+                                </div>
+                                <Input label="Spouse Name" value={formData.spouse} onChange={e => setFormData({...formData, spouse: e.target.value})} />
+                                <Input label="Father's Name" value={formData.father} onChange={e => setFormData({...formData, father: e.target.value})} />
+                                <Input label="Mother's Name" value={formData.mother} onChange={e => setFormData({...formData, mother: e.target.value})} />
+                                <Input label="Siblings (Comma separated)" value={formData.siblings} onChange={e => setFormData({...formData, siblings: e.target.value})} />
+                                <div className="md:col-span-2">
+                                    <Input label="Children (Comma separated)" value={formData.children} onChange={e => setFormData({...formData, children: e.target.value})} />
+                                </div>
+                                
+                                <div className="md:col-span-2 pt-4">
+                                    <Button type="submit" className="w-full">Register Member</Button>
+                                </div>
+                            </form>
+                        </Card>
+                    </div>
+                );
+            };
+
+            const FinanceView = () => {
+                const [amount, setAmount] = useState(settings.monthlyContribution);
+                const [selectedUser, setSelectedUser] = useState('');
+                const [paymentStatus, setPaymentStatus] = useState('paid');
+                const [receiptName, setReceiptName] = useState('');
+
+                const updateContribution = () => {
+                    saveSettings({ ...settings, monthlyContribution: parseFloat(amount) });
+                    alert("Monthly contribution updated!");
+                };
+
+                const recordPayment = (e) => {
+                    e.preventDefault();
+                    if(!selectedUser) return alert("Select a member");
+                    
+                    const newPayment = {
+                        id: Date.now(),
+                        userId: parseInt(selectedUser),
+                        amount: amount,
+                        date: new Date().toLocaleDateString(),
+                        status: paymentStatus,
+                        receipt: receiptName || 'No Receipt'
+                    };
+                    savePayments([...payments, newPayment]);
+                    alert("Payment Recorded");
+                    setReceiptName('');
+                };
+
+                const deletePayment = (id) => {
+                    if(confirm("Delete this record?")) {
+                        savePayments(payments.filter(p => p.id !== id));
+                    }
+                };
+
+                return (
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 fade-in">
+                        <div className="lg:col-span-1 space-y-6">
+                            <Card title="Set Contribution">
+                                <div className="flex gap-2">
+                                    <Input type="number" value={amount} onChange={e => setAmount(e.target.value)} />
+                                    <Button onClick={updateContribution}>Update</Button>
+                                </div>
+                            </Card>
+                            
+                            <Card title="Record Payment">
+                                <form onSubmit={recordPayment} className="space-y-4">
+                                    <div className="flex flex-col gap-1">
+                                        <label className="text-sm font-semibold">Select Member</label>
+                                        <select value={selectedUser} onChange={e => setSelectedUser(e.target.value)} className="px-3 py-2 border rounded-lg">
+                                            <option value="">-- Select --</option>
+                                            {users.filter(u => u.role !== 'admin').map(u => (
+                                                <option key={u.id} value={u.id}>{u.fullName}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    <Input label="Amount" type="number" value={amount} onChange={e => setAmount(e.target.value)} />
+                                    
+                                    <div className="flex flex-col gap-1">
+                                        <label className="text-sm font-semibold">Status</label>
+                                        <select value={paymentStatus} onChange={e => setPaymentStatus(e.target.value)} className="px-3 py-2 border rounded-lg">
+                                            <option value="paid">Paid (Green)</option>
+                                            <option value="late">Late (Red)</option>
+                                            <option value="pending">Pending (Yellow)</option>
+                                        </select>
+                                    </div>
+
+                                    <div className="flex flex-col gap-1">
+                                        <label className="text-sm font-semibold">Attach Bank Statement/Receipt</label>
+                                        <div className="flex items-center gap-2 border p-2 rounded-lg bg-gray-50">
+                                            <input type="file" onChange={e => setReceiptName(e.target.files[0]?.name)} className="text-sm" />
+                                        </div>
+                                        {receiptName && <p className="text-xs text-green-600 flex items-center gap-1"><CheckCircle size={12}/> {receiptName}</p>}
+                                    </div>
+
+                                    <Button type="submit" className="w-full">Submit Payment</Button>
+                                </form>
+                            </Card>
+                        </div>
+
+                        <div className="lg:col-span-2">
+                            <Card title="Financial Report & Activity Log">
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-left text-sm">
+                                        <thead className="bg-gray-50 text-gray-600 font-medium border-b">
+                                            <tr>
+                                                <th className="p-3">Member</th>
+                                                <th className="p-3">Amount</th>
+                                                <th className="p-3">Date</th>
+                                                <th className="p-3">Receipt</th>
+                                                <th className="p-3">Status</th>
+                                                <th className="p-3">Action</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {payments.map(p => {
+                                                const member = users.find(u => u.id === p.userId);
+                                                return (
+                                                    <tr key={p.id} className={`border-b last:border-0 hover:bg-gray-50 ${p.status === 'late' ? 'bg-red-50' : ''}`}>
+                                                        <td className="p-3 font-medium">{member?.fullName}</td>
+                                                        <td className="p-3">${p.amount}</td>
+                                                        <td className="p-3 text-gray-500">{p.date}</td>
+                                                        <td className="p-3 text-xs text-blue-600 truncate max-w-[100px]">{p.receipt}</td>
+                                                        <td className="p-3"><Badge status={p.status} /></td>
+                                                        <td className="p-3">
+                                                            <button onClick={() => deletePayment(p.id)} className="text-red-500 hover:text-red-700"><Trash2 size={16}/></button>
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </Card>
+                        </div>
+                    </div>
+                );
+            };
+
+            const ProfileView = () => {
+                if(!currentUser) return null;
+                const myPayments = payments.filter(p => p.userId === currentUser.id);
+                const totalPaid = myPayments.reduce((sum, p) => sum + parseFloat(p.amount), 0);
+
+                return (
+                    <div className="max-w-4xl mx-auto space-y-6 fade-in">
+                        <Card>
+                            <div className="flex flex-col md:flex-row gap-6 items-start">
+                                <div className="w-24 h-24 bg-blue-100 rounded-full flex items-center justify-center text-blue-600 text-3xl font-bold">
+                                    {currentUser.fullName.charAt(0)}
+                                </div>
+                                <div className="flex-1">
+                                    <h2 className="text-2xl font-bold text-gray-800">{currentUser.fullName}</h2>
+                                    <Badge status={currentUser.role} />
+                                    <div className="mt-4 grid grid-cols-2 gap-4 text-sm">
+                                        <div><span className="font-semibold">Username:</span> {currentUser.username}</div>
+                                        <div><span className="font-semibold">Total Contributed:</span> ${totalPaid}</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </Card>
+
+                        <Card title="My Family Details">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div className="p-3 bg-gray-50 rounded"><span className="font-bold">Spouse:</span> {currentUser.family?.spouse || '-'}</div>
+                                <div className="p-3 bg-gray-50 rounded"><span className="font-bold">Father:</span> {currentUser.family?.father || '-'}</div>
+                                <div className="p-3 bg-gray-50 rounded"><span className="font-bold">Mother:</span> {currentUser.family?.mother || '-'}</div>
+                                <div className="p-3 bg-gray-50 rounded"><span className="font-bold">Siblings:</span> {currentUser.family?.siblings || '-'}</div>
+                                <div className="p-3 bg-gray-50 rounded md:col-span-2"><span className="font-bold">Children:</span> {currentUser.family?.children || '-'}</div>
+                            </div>
+                        </Card>
+
+                        <Card title="My Payment History">
+                            <table className="w-full text-left text-sm">
+                                <thead className="bg-gray-50"><tr><th className="p-2">Date</th><th className="p-2">Amount</th><th className="p-2">Status</th><th className="p-2">Receipt</th></tr></thead>
+                                <tbody>
+                                    {myPayments.map(p => (
+                                        <tr key={p.id} className="border-b"><td className="p-2">{p.date}</td><td className="p-2">${p.amount}</td><td className="p-2"><Badge status={p.status}/></td><td className="p-2 text-blue-600">{p.receipt}</td></tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </Card>
+                    </div>
+                );
+            };
+
+            const HostingGuideView = () => (
+                <div className="max-w-3xl mx-auto fade-in">
+                    <Card title="How to Host This Database for Free">
+                        <div className="prose text-gray-700 space-y-4">
+                            <p>This application is currently running in your browser's local storage. To make it accessible to your family members online, follow these steps:</p>
+                            
+                            <ol className="list-decimal pl-5 space-y-3">
+                                <li>
+                                    <strong>Save the Code:</strong> Copy the entire code of this page and save it as <code>index.html</code> on your computer.
+                                </li>
+                                <li>
+                                    <strong>Create a GitHub Account:</strong> Go to <a href="https://github.com" target="_blank" className="text-blue-600 underline">GitHub.com</a> and sign up (it's free).
+                                </li>
+                                <li>
+                                    <strong>Create a Repository:</strong> Create a new repository named <code>welifgiea-db</code>. Upload your <code>index.html</code> file there.
+                                </li>
+                                <li>
+                                    <strong>Use Netlify (Easiest):</strong>
+                                    <ul className="list-disc pl-5 mt-1">
+                                        <li>Go to <a href="https://www.netlify.com/" target="_blank" className="text-blue-600 underline">Netlify.com</a> and sign up.</li>
+                                        <li>Click "Add new site" -> "Import an existing project".</li>
+                                        <li>Connect your GitHub account and select the <code>welifgiea-db</code> repository.</li>
+                                        <li>Click "Deploy".</li>
+                                    </ul>
+                                </li>
+                                <li>
+                                    <strong>Share the Link:</strong> Netlify will give you a link (e.g., <code>welifgiea.netlify.app</code>). Share this link with your family members.
+                                </li>
+                            </ol>
+                            <div className="bg-yellow-50 p-4 rounded border border-yellow-200 text-sm">
+                                <strong>Note:</strong> Since this is a simple frontend app, data is stored in the user's browser. For a real multi-user database where everyone sees the same data instantly, you would need a backend service like Firebase or Supabase. This version is a prototype.
+                            </div>
+                        </div>
+                    </Card>
+                </div>
+            );
+
+            // --- Layout ---
+
+            if (view === 'login') return <LoginView />;
+
+            const NavItem = ({ icon: Icon, label, targetView, active }) => (
+                <button 
+                    onClick={() => { setView(targetView); setSidebarOpen(false); }}
+                    className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${active ? 'bg-blue-600 text-white' : 'text-gray-600 hover:bg-gray-100'}`}
+                >
+                    <Icon size={20} />
+                    <span className="font-medium">{label}</span>
+                </button>
+            );
+
+            const canAccess = (role) => {
+                if (currentUser.role === 'admin') return true;
+                if (role === 'finance' && currentUser.role === 'finance') return true;
+                if (role === 'registrar' && currentUser.role === 'registrar') return true;
+                if (role === 'member') return true;
+                return false;
+            };
+
+            return (
+                <div className="min-h-screen bg-gray-50 flex">
+                    {/* Sidebar Mobile Overlay */}
+                    {sidebarOpen && <div className="fixed inset-0 bg-black/50 z-20 lg:hidden" onClick={() => setSidebarOpen(false)}></div>}
+                    
+                    {/* Sidebar */}
+                    <aside className={`fixed lg:static inset-y-0 left-0 w-64 bg-white border-r border-gray-200 transform transition-transform duration-300 z-30 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
+                        <div className="p-6 border-b border-gray-100">
+                            <h1 className="text-xl font-bold text-blue-900">welifGiea</h1>
+                            <p className="text-xs text-gray-500">Social Membership DB</p>
+                        </div>
+                        <nav className="p-4 space-y-2">
+                            <NavItem icon={Home} label="Dashboard" targetView="dashboard" active={view === 'dashboard'} />
+                            
+                            {(currentUser.role === 'admin' || currentUser.role === 'registrar') && (
+                                <NavItem icon={Users} label="Register Member" targetView="register" active={view === 'register'} />
+                            )}
+                            
+                            {(currentUser.role === 'admin' || currentUser.role === 'finance') && (
+                                <NavItem icon={DollarSign} label="Finance & Reports" targetView="finance" active={view === 'finance'} />
+                            )}
+                            
+                            <NavItem icon={CreditCard} label="My Profile" targetView="profile" active={view === 'profile'} />
+                            <NavItem icon={Info} label="Hosting Guide" targetView="hosting" active={view === 'hosting'} />
+                        </nav>
+                        <div className="absolute bottom-0 w-full p-4 border-t border-gray-100">
+                            <button onClick={handleLogout} className="flex items-center gap-2 text-red-600 hover:bg-red-50 w-full px-4 py-2 rounded-lg transition-colors">
+                                <LogOut size={18} /> Sign Out
+                            </button>
+                        </div>
+                    </aside>
+
+                    {/* Main Content */}
+                    <main className="flex-1 flex flex-col h-screen overflow-hidden">
+                        <header className="bg-white border-b border-gray-200 p-4 flex items-center justify-between shadow-sm">
+                            <button className="lg:hidden p-2" onClick={() => setSidebarOpen(true)}><Menu /></button>
+                            <h2 className="text-lg font-bold text-gray-700 capitalize">{view.replace('-', ' ')}</h2>
+                            <div className="flex items-center gap-3">
+                                <span className="text-sm text-gray-600 hidden sm:inline">Welcome, <strong>{currentUser?.fullName}</strong></span>
+                                <div className="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center text-blue-700 font-bold">
+                                    {currentUser?.fullName.charAt(0)}
+                                </div>
+                            </div>
+                        </header>
+                        
+                        <div className="flex-1 overflow-auto p-4 lg:p-8">
+                            {view === 'dashboard' && <DashboardView />}
+                            {view === 'register' && <MemberRegisterView />}
+                            {view === 'finance' && <FinanceView />}
+                            {view === 'profile' && <ProfileView />}
+                            {view === 'hosting' && <HostingGuideView />}
+                        </div>
+                    </main>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
+
